@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Shadow Runner</string>
+    <string name="tap_left_hint">ЛЕВАЯ СТОРОНА — ПРЫЖОК / ДВОЙНОЙ ПРЫЖОК</string>
+    <string name="tap_right_hint">ПРАВАЯ СТОРОНА — ОГОНЬ</string>
+    <string name="game_over">GAME OVER</string>
+    <string name="restart">РЕСТАРТ</string>
+</resources>
