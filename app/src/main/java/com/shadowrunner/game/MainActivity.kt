@@ -1,147 +1,181 @@
 package com.shadowrunner.game
 
-import android.app.Activity
+import android.content.res.Resources
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 import kotlin.math.max
 
-class MainActivity : Activity(), GameRenderer.Listener {
+class MainActivity : AppCompatActivity() {
 
-    private lateinit var glView: GameGLSurfaceView
-    private lateinit var txtScore: TextView
-    private lateinit var txtTimer: TextView
-    private lateinit var txtAcc: TextView
-    private lateinit var txtAmmo: TextView
-    private lateinit var txtHint: TextView
-    private lateinit var resultOverlay: LinearLayout
-    private lateinit var txtResultStats: TextView
-    private lateinit var txtResultRecord: TextView
-    private lateinit var btnPlayAgain: TextView
-    private lateinit var btnFire: FrameLayout
-    private lateinit var btnReload: FrameLayout
-
-    private val uiHandler = Handler(Looper.getMainLooper())
+    private lateinit var gameView: GameView
+    private var playerName: String = "Shadow"
+    private var isGameOver: Boolean = false
+    private var gameStartTime: Long = 0
+    private var bestScore: Long = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(R.layout.activity_main)
 
-        glView = findViewById(R.id.glView)
-        txtScore = findViewById(R.id.txtScore)
-        txtTimer = findViewById(R.id.txtTimer)
-        txtAcc = findViewById(R.id.txtAcc)
-        txtAmmo = findViewById(R.id.txtAmmo)
-        txtHint = findViewById(R.id.txtHint)
-        resultOverlay = findViewById(R.id.resultOverlay)
-        txtResultStats = findViewById(R.id.txtResultStats)
-        txtResultRecord = findViewById(R.id.txtResultRecord)
-        btnPlayAgain = findViewById(R.id.btnPlayAgain)
-        btnFire = findViewById(R.id.btnFire)
-        btnReload = findViewById(R.id.btnReload)
+        // Загрузить лучший счет
+        bestScore = getSharedPreferences("shadow-runner", MODE_PRIVATE)
+            .getLong("bestScore", 0).also { if (it > 0) {
+                playerName = getSharedPreferences("shadow-runner", MODE_PRIVATE)
+                    .getString("playerName", "Shadow") ?: "Shadow"
+            }}
 
-        glView.renderer.listener = this
-        Sfx.init(this)
+        gameView = GameView(this)
+        setContentView(gameView)
 
-        btnFire.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    glView.renderer.fireHeld = true
+        gameView.setOnMoveAction { dx, dy ->
+            if (!isGameOver) {
+                gameView.player.move(dx, dy)
+            }
+        }
+
+        gameView.setOnFireAction {
+            if (!isGameOver) {
+                gameView.gameManager.fire()
+            }
+        }
+
+        gameView.setOnJumpAction { isDouble ->
+            if (!isGameOver) {
+                gameView.gameManager.jump(isDouble)
+            } else {
+                restartGame()
+            }
+        }
+
+        gameView.setOnButtonOverlayClick { x, y ->
+            if (isGameOver) restartGame()
+        }
+    }
+
+    fun restartGame() {
+        isGameOver = false
+        gameStartTime = System.currentTimeMillis()
+        gameView.gameManager.reset()
+        gameView.updateGameOver(false)
+        Toast.makeText(this, "Игра началась!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun gameOver(score: Long) {
+        if (score > bestScore) {
+            bestScore = score
+            getSharedPreferences("shadow-runner", MODE_PRIVATE)
+                .edit().putLong("bestScore", bestScore).apply()
+
+            // Спросить имя
+            showNameDialog()
+        } else {
+            showGameOverDialog(score)
+        }
+    }
+
+    private fun showNameDialog() {
+        val input = EditText(this)
+        input.hint = "Введите ваше имя"
+        input.setText(playerName)
+
+        AlertDialog.Builder(this)
+            .setTitle("Новый рекорд!")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                playerName = input.text.toString().takeIf { it.isNotBlank() } ?: "Shadow"
+                getSharedPreferences("shadow-runner", MODE_PRIVATE)
+                    .edit().putString("playerName", playerName).apply()
+                showGameOverDialog(bestScore)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showGameOverDialog(score: Long) {
+        val time = if (score > 0) {
+            ((score - gameStartTime) / 1000f).toInt()
+        } else 0
+
+        val text = if (time == 0) "Ничья" else "${time} сек"
+
+        AlertDialog.Builder(this)
+            .setTitle("Игра окончена")
+            .setMessage(
+                "Счёт: $score\n" +
+                "Время: $text\n" +
+                if (score >= bestScore && score > 0) "Новый рекорд: $bestScore!" else
+                $"Лучший счёт: $bestScore"
+            )
+            .setPositiveButton("Играть снова") { _, _ ->
+                restartGame()
+            }
+            .setNegativeButton("Выйти") { _, _ ->
+                finish()
+            }
+            .setOnCancelListener {
+                finish()
+            }
+            .show()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_VOLUME_UP -> {
+                    gameView.setOnMoveAction(10f, -10f)
+                    return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    glView.renderer.fireHeld = false
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    gameView.setOnMoveAction(10f, 10f)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    gameView.setOnMoveAction(-10f, 0f)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    gameView.setOnMoveAction(10f, 0f)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    gameView.setOnJumpAction(false)
+                    return true
+                }
+                KeyEvent.KEYCODE_SPACE -> {
+                    gameView.setOnFireAction()
+                    return true
                 }
             }
-            true
         }
-
-        btnReload.setOnClickListener {
-            glView.renderer.requestReload()
-        }
-
-        btnPlayAgain.setOnClickListener {
-            startRound()
-        }
-
-        // Hide hint after a few seconds
-        uiHandler.postDelayed({ txtHint.visibility = View.GONE }, 5000L)
-
-        startRound()
+        return super.onKeyDown(keyCode, event)
     }
 
-    private fun startRound() {
-        resultOverlay.visibility = View.GONE
-        glView.resetLook()
-        glView.queueEvent {
-            glView.renderer.resetRound()
+    override fun onKeyUp(keyCode: Int, event: Boolean): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                gameView.setOnMoveAction(0f, 0f)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                gameView.setOnJumpAction(null)
+                return true
+            }
+            KeyEvent.KEYCODE_SPACE -> {
+                gameView.setOnFireAction(null)
+                return true
+            }
         }
-        glView.renderer.fireHeld = false
+        return super.onKeyUp(keyCode, event)
     }
 
-    override fun onHudUpdate(score: Int, timeLeft: Float, shots: Int, hits: Int, ammo: Int, magSize: Int) {
-        uiHandler.post {
-            if (isFinishing) return@post
-            txtScore.text = "Счёт: $score"
-            txtTimer.text = String.format("%.1f c", max(0f, timeLeft))
-            val acc = if (shots > 0) (hits * 100f / shots) else 0f
-            txtAcc.text = String.format("Точность: %.0f%%", acc)
-            txtAmmo.text = "$ammo/$magSize"
-            if (ammo <= 0) txtAmmo.setTextColor(0xFFFF5252.toInt()) else txtAmmo.setTextColor(0xFFFF8A65.toInt())
-        }
-    }
-
-    override fun onRoundOver(score: Int, shots: Int, hits: Int, best: Int) {
-        uiHandler.post {
-            if (isFinishing) return@post
-            glView.renderer.fireHeld = false
-            val acc = if (shots > 0) (hits * 100f / shots) else 0f
-            txtResultStats.text = String.format(
-                "Попадания: %d\nВыстрелы: %d\nТочность: %.1f%%\nСчёт: %d",
-                hits, shots, acc, score
-            )
-            txtResultRecord.text = "Рекорд: $best"
-            resultOverlay.visibility = View.VISIBLE
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        glView.onResume()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        glView.renderer.fireHeld = false
-        glView.onPause()
-    }
-
-    override fun onDestroy() {
-        glView.renderer.listener = null
-        try { Sfx.release() } catch (_: Throwable) {}
-        super.onDestroy()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                )
-        }
+    override fun finish() {
+        super.finish()
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 }
