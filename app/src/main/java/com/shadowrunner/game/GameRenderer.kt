@@ -85,6 +85,7 @@ class GameRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var timeLeft = 60f
     private var roundOver = false
     private var bestScore = 0
+    private var surfaceReady = false
 
     private var lastFrameNs = 0L
     private var hudAccum = 0f
@@ -140,7 +141,9 @@ class GameRenderer(private val context: Context) : GLSurfaceView.Renderer {
         muzzleTimer = 0f
         particles.clear()
         shells.clear()
-        spawnTarget()
+        if (surfaceReady) {
+            spawnTarget()
+        }
         bestScore = prefs.getInt("best_score", 0)
         listener?.onHudUpdate(score, timeLeft, shots, hits, ammo, magSize)
     }
@@ -157,7 +160,7 @@ class GameRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.82f, 0.90f, 0.96f, 1f)
+        GLES20.glClearColor(0.9f, 0.96f, 1f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
@@ -188,7 +191,6 @@ class GameRenderer(private val context: Context) : GLSurfaceView.Renderer {
         texMuzzle = GLUtil.loadTexture(makeMuzzleTexture())
 
         bestScore = prefs.getInt("best_score", 0)
-        resetRound()
         lastFrameNs = SystemClock.elapsedRealtimeNanos()
     }
 
@@ -196,6 +198,11 @@ class GameRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, width, height)
         val aspect = width.toFloat() / max(1, height).toFloat()
         Mat.perspective(proj, 60f, aspect, 0.1f, 80f)
+
+        surfaceReady = true
+        if (!roundOver) {
+            spawnTarget()
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
