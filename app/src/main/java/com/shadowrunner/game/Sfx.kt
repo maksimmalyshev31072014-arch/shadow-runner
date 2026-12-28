@@ -3,94 +3,199 @@ package com.shadowrunner.game
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
-import java.util.concurrent.Executors
+import android.media.SoundPool
+import android.os.Build
 import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Tiny procedural sound synthesizer: no external audio assets required. */
-class Sfx(context: Context) {
-    enum class Type { JUMP, SPIN, SHOT, RING, EXPLODE, BOOST, DEATH, LOOP }
+object Sfx {
+    @Volatile private var soundPool: SoundPool? = null
+    @Volatile private var shotId: Int = 0
+    @Volatile private var popId: Int = 0
+    @Volatile private var loaded = false
+    private val lock = Any()
 
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "shadow-sfx") }
-    private val sampleRate = 22050
-    private val track: AudioTrack? = try {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_GAME)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        AudioTrack(
-            attrs,
-            AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build(),
-            sampleRate * 2,
-            AudioTrack.MODE_STREAM,
-            0
-        ).also { it.play() }
-    } catch (_: Throwable) {
-        null
-    }
-
-    private val presets = mapOf(
-        Type.JUMP to render(0.13f) { t, d -> tone(t, d, 240f, 620f, 0.55f, false) },
-        Type.SPIN to render(0.22f) { t, d -> tone(t, d, 180f, 880f, 0.5f, true) },
-        Type.SHOT to render(0.09f) { t, d -> tone(t, d, 720f, 140f, 0.65f, true) },
-        Type.RING to render(0.14f) { t, d -> tone(t, d, 980f, 1480f, 0.45f, false) },
-        Type.EXPLODE to render(0.26f) { t, d -> noise(t, d, 0.7f) },
-        Type.BOOST to render(0.45f) { t, d -> tone(t, d, 140f, 720f, 0.6f, true) + noise(t, d, 0.25f) },
-        Type.DEATH to render(0.5f) { t, d -> tone(t, d, 440f, 60f, 0.7f, true) + noise(t, d, 0.3f) },
-        Type.LOOP to render(0.3f) { t, d -> tone(t, d, 420f, 1120f, 0.45f, false) }
-    )
-
-    fun play(type: Type) {
-        val data = presets[type] ?: return
-        val t = track ?: return
-        executor.execute {
+    fun init(context: Context) {
+        if (loaded) return
+        synchronized(lock) {
+            if (loaded) return
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val sp = SoundPool.Builder()
+                .setMaxStreams(6)
+                .setAudioAttributes(attrs)
+                .build()
+            soundPool = sp
             try {
-                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
-                t.write(data, 0, data.size)
+                shotId = sp.load(context, synthToWav(context, "shot.wav", makeShot()), 1)
+                popId = sp.load(context, synthToWav(context, "pop.wav", makePop()), 1)
+                loaded = true
             } catch (_: Throwable) {
-                // Audio output may be unavailable on an emulator.
+                // Fallback: we'll use AudioTrack on demand
+                loaded = true
             }
         }
     }
 
-    fun release() {
-        executor.shutdownNow()
-        try {
-            track?.stop()
-            track?.release()
-        } catch (_: Throwable) {
+    fun playShot(context: Context) {
+        init(context)
+        val sp = soundPool
+        if (sp != null && shotId != 0) {
+            sp.play(shotId, 1f, 1f, 1, 0, 1f)
+        } else {
+            playTone(makeShot())
         }
     }
 
-    private fun render(durationSec: Float, gen: (Float, Float) -> Float): ShortArray {
-        val count = (sampleRate * durationSec).toInt()
-        val out = ShortArray(count)
-        for (i in 0 until count) {
-            val t = i / sampleRate.toFloat()
-            val v = gen(t, durationSec).coerceIn(-1f, 1f)
-            out[i] = (v * 26000f).toInt().toShort()
+    fun playPop(context: Context) {
+        init(context)
+        val sp = soundPool
+        if (sp != null && popId != 0) {
+            sp.play(popId, 0.9f, 0.9f, 1, 0, 1.0f)
+        } else {
+            playTone(makePop())
+        }
+    }
+
+    fun release() {
+        synchronized(lock) {
+            soundPool?.release()
+            soundPool = null
+            shotId = 0
+            popId = 0
+            loaded = false
+        }
+    }
+
+    private fun makeShot(): ShortArray {
+        val sr = 22050
+        val dur = 0.18f
+        val n = (sr * dur).toInt()
+        val out = ShortArray(n)
+        val rnd = Random(7)
+        var phase = 0.0
+        for (i in 0 until n) {
+            val t = i.toFloat() / sr
+            val env = exp(-t * 28.0).toFloat()
+            val noise = (rnd.nextFloat() * 2f - 1f) * 0.65f
+            val freq = 120.0 - t * 250.0
+            phase += 2.0 * PI * freq / sr
+            val thump = sin(phase).toFloat() * 0.8f
+            val crack = if (t < 0.015f) (1f - t / 0.015f) * 0.8f else 0f
+            val v = (noise * env + thump * env + crack) * 0.9f
+            out[i] = (max(-1f, min(1f, v)) * Short.MAX_VALUE).toInt().toShort()
         }
         return out
     }
 
-    private fun tone(t: Float, dur: Float, f0: Float, f1: Float, amp: Float, harsh: Boolean): Float {
-        val k = t / dur
-        val freq = f0 + (f1 - f0) * k
-        val phase = 2f * PI.toFloat() * (f0 * t + 0.5f * (f1 - f0) * t * t / dur)
-        val base = if (harsh) {
-            sin(phase) * 0.6f + sin(phase * 2.03f) * 0.25f + sin(phase * 3.01f) * 0.15f
-        } else sin(phase)
-        return base * amp * (1f - k) * (1f - k)
+    private fun makePop(): ShortArray {
+        val sr = 22050
+        val dur = 0.16f
+        val n = (sr * dur).toInt()
+        val out = ShortArray(n)
+        val rnd = Random(99)
+        var phase = 0.0
+        for (i in 0 until n) {
+            val t = i.toFloat() / sr
+            val env = exp(-t * 22.0).toFloat()
+            val noise = (rnd.nextFloat() * 2f - 1f) * 0.5f
+            val freq = 520.0 - t * 900.0
+            phase += 2.0 * PI * freq / sr
+            val tone = sin(phase).toFloat() * 0.6f
+            val v = (noise * 0.6f + tone) * env
+            out[i] = (max(-1f, min(1f, v)) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
     }
 
-    private fun noise(t: Float, dur: Float, amp: Float): Float {
-        val k = t / dur
-        return (Random.nextFloat() * 2f - 1f) * amp * (1f - k) * (1f - k)
+    private fun playTone(samples: ShortArray) {
+        try {
+            val sr = 22050
+            val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val buf = max(minBuf, samples.size * 2)
+            val track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sr)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(buf)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                AudioTrack(
+                    AudioManager.STREAM_MUSIC, sr, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, buf, AudioTrack.MODE_STATIC
+                )
+            }
+            track.write(samples, 0, samples.size)
+            track.notificationMarkerPosition = samples.size
+            track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                override fun onMarkerReached(t: AudioTrack?) { try { t?.release() } catch (_: Throwable) {} }
+                override fun onPeriodicNotification(t: AudioTrack?) {}
+            })
+            track.play()
+        } catch (_: Throwable) { }
+    }
+
+    // Write a tiny WAV file to cache so SoundPool can load it
+    private fun synthToWav(context: Context, name: String, samples: ShortArray): String {
+        val file = java.io.File(context.cacheDir, name)
+        if (file.exists() && file.length() > 44) return file.absolutePath
+        val sr = 22050
+        val dataSize = samples.size * 2
+        val total = 36 + dataSize
+        java.io.FileOutputStream(file).use { fos ->
+            fun w32(v: Int) {
+                fos.write(v and 0xff)
+                fos.write((v shr 8) and 0xff)
+                fos.write((v shr 16) and 0xff)
+                fos.write((v shr 24) and 0xff)
+            }
+            fun w16(v: Int) {
+                fos.write(v and 0xff)
+                fos.write((v shr 8) and 0xff)
+            }
+            fos.write(byteArrayOf('R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte()))
+            w32(total)
+            fos.write(byteArrayOf('W'.code.toByte(), 'A'.code.toByte(), 'V'.code.toByte(), 'E'.code.toByte()))
+            fos.write(byteArrayOf('f'.code.toByte(), 'm'.code.toByte(), 't'.code.toByte(), ' '.code.toByte()))
+            w32(16) // pcm chunk size
+            w16(1)  // pcm
+            w16(1)  // mono
+            w32(sr)
+            w32(sr * 2) // byte rate
+            w16(2) // block align
+            w16(16) // bits
+            fos.write(byteArrayOf('d'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 'a'.code.toByte()))
+            w32(dataSize)
+            val buf = ByteArray(dataSize)
+            var j = 0
+            for (s in samples) {
+                val v = s.toInt()
+                buf[j++] = (v and 0xff).toByte()
+                buf[j++] = ((v shr 8) and 0xff).toByte()
+            }
+            fos.write(buf)
+        }
+        return file.absolutePath
     }
 }

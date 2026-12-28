@@ -1,7 +1,10 @@
 <resources>
-    <color name="chaos_red">#FF2A3C</color>
-    <color name="neon_cyan">#28E7FF</color>
-    <color name="gold">#FFD23F</color>
-    <color name="deep_space">#07060F</color>
-    <color name="launcher_bg">#0A0714</color>
+    <color name="bg_dark">#CC101418</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="fire">#E6FF7043</color>
+    <color name="fire_pressed">#FFFF5722</color>
+    <color name="reload">#CC455A64</color>
+    <color name="accent">#FF4FC3F7</color>
+    <color name="panel">#CC1A232B</color>
+    <color name="good">#FF81C784</color>
 </resources>
