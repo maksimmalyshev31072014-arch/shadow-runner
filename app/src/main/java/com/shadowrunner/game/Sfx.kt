@@ -28,7 +28,8 @@ class Sfx(context: Context) {
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build(),
             sampleRate * 2,
-            AudioTrack.MODE_STREAM
+            AudioTrack.MODE_STREAM,
+            0
         ).also { it.play() }
     } catch (_: Throwable) {
         null
