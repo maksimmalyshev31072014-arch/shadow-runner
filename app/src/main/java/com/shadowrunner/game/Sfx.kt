@@ -35,8 +35,8 @@ object Sfx {
                 .build()
             soundPool = sp
             try {
-                shotId = sp.load(context, synthToWav(context, "shot.wav", makeShot()), 1)
-                popId = sp.load(context, synthToWav(context, "pop.wav", makePop()), 1)
+                shotId = sp.load(synthToWav(context, "shot.wav", makeShot()), 1)
+                popId = sp.load(synthToWav(context, "pop.wav", makePop()), 1)
                 loaded = true
             } catch (_: Throwable) {
                 // Fallback: we'll use AudioTrack on demand
