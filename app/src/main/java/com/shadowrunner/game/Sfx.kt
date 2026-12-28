@@ -20,19 +20,16 @@ class Sfx(context: Context) {
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        AudioTrack.Builder()
-            .setAudioAttributes(attrs)
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(sampleRate * 2)
-            .setMode(AudioTrack.MODE_STREAM)
-            .build()
-            .also { it.play() }
+        AudioTrack(
+            attrs,
+            AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build(),
+            sampleRate * 2,
+            AudioTrack.MODE_STREAM
+        ).also { it.play() }
     } catch (_: Throwable) {
         null
     }

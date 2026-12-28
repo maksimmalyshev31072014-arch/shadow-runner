@@ -67,7 +67,7 @@ class Renderer {
         val my = 165f
         fill.shader = RadialGradient(
             mx, my, 10f, mx, my, 235f,
-            intArrayOf(0x66FF2A3C, 0x22FF2A3C, 0x00000000),
+            longArrayOf(0x66FF2A3CL, 0x22FF2A3CL, 0x00000000L),
             floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
         )
         c.drawCircle(mx, my, 235f, fill)
@@ -423,7 +423,7 @@ class Renderer {
             val pulse = 1f + 0.12f * sin(now * 18f)
             fill.shader = RadialGradient(
                 0f, 0f, 12f, 0f, 0f, 68f * pulse,
-                intArrayOf(0x88FF2A3C.toInt(), 0x33FF2A3C, 0x00000000),
+                longArrayOf(0x88FF2A3CL, 0x33FF2A3CL, 0x00000000L),
                 floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
             )
             c.drawCircle(0f, 0f, 68f * pulse, fill)
